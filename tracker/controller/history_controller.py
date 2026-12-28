@@ -1,6 +1,7 @@
 """최근·과거 성장 기록 HTTP 라우트."""
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
+import time
 
 import requests
 from flask import Blueprint, jsonify, request
@@ -23,6 +24,7 @@ from tracker.services.nexon_service import (
     resolve_character,
 )
 from tracker.controller.request_limit_helpers import api_request_limit_response
+from tracker.services.performance_metrics import observe_metric
 from tracker.runtime import (
     HISTORY_BACKFILL_BATCH_SIZE,
     HISTORY_CACHE_TTL,
@@ -99,6 +101,25 @@ def _load_recent_character_basic_snapshot(character_name, ocid, now=None):
     OCID와 캐릭터명을 모두 확인하고, 캐릭터 캐시 TTL 안에 저장된 스냅샷만
     사용한다. 조건을 만족하지 않으면 호출부가 Nexon 기본 정보 API로 폴백한다.
     """
+    profile_cache_key = f"character-basic:{character_name}"
+    cached_profile = get_cache(profile_cache_key)
+    cached_basic = cached_profile.get("basic") if isinstance(cached_profile, dict) else None
+    cached_ocid = cached_profile.get("ocid") if isinstance(cached_profile, dict) else None
+    cached_name = str((cached_basic or {}).get("character_name") or "").strip()
+    cached_world = str((cached_basic or {}).get("world_name") or "").strip()
+    cached_at = get_cache_timestamp(profile_cache_key)
+    if (
+        str(cached_ocid or "") == str(ocid)
+        and isinstance(cached_basic, dict)
+        and cached_name.casefold() == str(character_name).strip().casefold()
+        and cached_world
+        and cached_at
+    ):
+        cached_basic = dict(cached_basic)
+        cached_basic["_growthSource"] = "character/basic"
+        cached_basic["_growthObservedAt"] = cached_at
+        return cached_basic
+
     snapshot, saved_at = load_api_snapshot(f"character:{character_name}")
     if not isinstance(snapshot, dict) or not saved_at:
         return None
@@ -287,6 +308,7 @@ def get_history():
         world_name = basic["world_name"]
         today = datetime.now(KOREA_TIMEZONE).date()
         stored_recent = {}
+        db_read_started = time.perf_counter()
         try:
             stored_records = growth_history_service.get_records(
                 ocid, today - timedelta(days=6), today
@@ -295,9 +317,15 @@ def get_history():
         except Exception:
             # DB 연결 문제는 실시간 API 조회를 막지 않는다.
             print("저장된 성장 기록을 불러오지 못했습니다.")
+        finally:
+            observe_metric(
+                "history.db_read_ms",
+                (time.perf_counter() - db_read_started) * 1000,
+            )
 
         dates = [today - timedelta(days=i) for i in range(7)]
         # Nexon API 수집 규칙과 제한된 병렬 실행은 서비스 계층에서 담당한다.
+        collection_started = time.perf_counter()
         history = fetch_recent_history(
             dates,
             basic=basic,
@@ -311,6 +339,10 @@ def get_history():
             is_temporary_nexon_failure=is_temporary_nexon_failure,
             increment_metric=increment_metric,
             max_workers=3,
+        )
+        observe_metric(
+            "history.collection_ms",
+            (time.perf_counter() - collection_started) * 1000,
         )
     except requests.RequestException:
         return _stale_history_response(cache_key, character_name, "성장 기록 조회 중 넥슨 API 연결에 실패했습니다. 잠시 후 다시 시도해주세요."
@@ -336,7 +368,12 @@ def get_history():
             )
             return _stale_history_response(cache_key, character_name, error_message)
 
+    calculation_started = time.perf_counter()
     calculate_recent_history_changes(history)
+    observe_metric(
+        "history.calculation_ms",
+        (time.perf_counter() - calculation_started) * 1000,
+    )
 
     records_to_save = [item for item in history if not item.get("_fromStore")]
     try:
