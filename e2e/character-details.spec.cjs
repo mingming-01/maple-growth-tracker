@@ -12,7 +12,7 @@ test("mobile touch opens item tooltips without clipped detail panels", async ({ 
   page.setDefaultTimeout(6000);
   page.setDefaultNavigationTimeout(10000);
 
-  await page.route("**/api/character?*", route => route.fulfill({
+  await page.route(/\/api\/character(?:-profile)?\?/, route => route.fulfill({
     status: 200,
     contentType: "application/json",
     body: JSON.stringify({
