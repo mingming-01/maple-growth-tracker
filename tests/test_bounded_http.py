@@ -278,7 +278,7 @@ class BoundedJSONHTTPTests(unittest.TestCase):
         now = [10.0]
         clock.side_effect = lambda: now[0]
         first = (
-            'data: {"choices":[{"delta":{"reasoning":"thinking"},"finish_reason":null}]}\\n\\n'
+            'data: {"choices":[{"delta":{"reasoning":"thinking"},"finish_reason":null}]}\n\n'
         ).encode("utf-8")
         second = (
             'data: {"choices":[{"delta":{"reasoning":"still thinking"},"finish_reason":null}]}\\n\\n'

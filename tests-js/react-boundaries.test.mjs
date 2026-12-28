@@ -46,6 +46,17 @@ test("AI report cache signature includes current growth data, not only character
   );
 });
 
+
+test("AI report screen entry is cache-only until the user starts an analysis", () => {
+  const analytics = readFileSync(
+    join(frontendSource, "features", "analytics", "AnalyticsAndComparison.jsx"),
+    "utf8"
+  );
+
+  assert.match(analytics, /run\(\{\s*allowGenerate:\s*false\s*\}\)/);
+  assert.match(analytics, /onClick=\{\(\) => run\(\{force:Boolean\(analysis\),allowGenerate:true\}\)\}/);
+});
+
 test("AI report identifies deterministic fallback and does not cache it as AI-generated", () => {
   const analytics = readFileSync(
     join(frontendSource, "features", "analytics", "AnalyticsAndComparison.jsx"),
