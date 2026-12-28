@@ -80,6 +80,7 @@ class ApplicationFactoryTests(unittest.TestCase):
         self.assertIn(("/admin/login", "admin.admin_login"), routes)
         self.assertIn(("/admin/logs", "admin.admin_logs"), routes)
         self.assertIn(("/api/character", "character.get_character"), routes)
+        self.assertIn(("/api/character-profile", "character.get_character_profile"), routes)
         self.assertIn(("/api/history", "history.get_history"), routes)
         self.assertIn(("/api/ai-analysis", "ai.ai_analysis"), routes)
         self.assertIn(("/api/ai-comparison", "ai.ai_comparison"), routes)
