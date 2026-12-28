@@ -311,6 +311,66 @@ class AIServerInputTests(unittest.TestCase):
             prompt,
         )
 
+    def test_empty_saved_history_still_invokes_ai_and_openrouter_fallback_from_route(self):
+        storage = FakeGrowthStorage({"ocid-empty": []})
+        report = (
+            "[AI 코멘트] 저장된 성장 기록이 아직 없어 앞으로 쌓일 변화를 "
+            "차근차근 살펴보면 좋아요."
+        )
+
+        with self.app.app_context():
+            state = get_runtime_state()
+            state.gemini_api_key = "test-gemini-key"
+            state.openrouter_api_key = "test-openrouter-key"
+            state.ai_response_cache.clear()
+
+        with (
+            patch.object(
+                ai_controller,
+                "resolve_character",
+                return_value=(
+                    "ocid-empty",
+                    self.make_basic("기록없는캐릭터"),
+                    Mock(status_code=200),
+                ),
+            ),
+            patch.object(ai_controller, "get_growth_history_service", return_value=storage),
+            patch(
+                "tracker.services.ai_analysis_service._gemini_cooldown_remaining",
+                return_value=0,
+            ),
+            patch(
+                "tracker.services.ai_analysis_service.request_gemini",
+                side_effect=__import__(
+                    "tracker.integrations.ai_provider",
+                    fromlist=["ProviderError"],
+                ).ProviderError("Gemini unavailable", "provider_unavailable"),
+            ) as gemini_request,
+            patch(
+                "tracker.services.ai_analysis_service.request_openrouter",
+                return_value=report,
+            ) as openrouter_request,
+        ):
+            response = self.client.post(
+                "/api/ai-analysis?name=기록없는캐릭터",
+                json={
+                    "forceRefresh": True,
+                    "analysisContext": {"periodDays": 7},
+                },
+            )
+
+        self.assertEqual(response.status_code, 200, response.get_json())
+        payload = response.get_json()
+        self.assertEqual(len(storage.calls), 1)
+        self.assertEqual(storage.calls[0][0], "ocid-empty")
+        self.assertFalse(payload["cacheHit"])
+        self.assertTrue(payload["aiFallbackUsed"])
+        self.assertIn("[성장 패턴]", payload["analysis"])
+        self.assertIn("[AI 코멘트]", payload["analysis"])
+        self.assertIn("AI 코멘트", payload["analysis"])
+        gemini_request.assert_called_once()
+        openrouter_request.assert_called_once()
+
     def test_analysis_excludes_unverified_legacy_ranks_before_ai_generation(self):
         captured = {}
         records = [
