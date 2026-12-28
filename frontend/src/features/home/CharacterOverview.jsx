@@ -33,6 +33,7 @@ function formatTrillion(value) {
 }
 
 function rankingFallback(status, label) {
+  if (status === "pending") return "조회 중";
   if (status === "not_ready") return "당일 집계 전";
   if (status === "unavailable") return "조회 실패";
   if (status === "partial") return "일부 조회 실패";
@@ -61,8 +62,10 @@ function RankingStatus({ character }) {
     return <p className="mgt-ranking-status is-success">캐릭터 순위를 확인했어요.{dateNote}</p>;
   }
 
-  const message = status === "not_ready"
-    ? "오늘 순위는 아직 집계되지 않았어요. 잠시 후 다시 확인해 주세요."
+  const message = status === "pending"
+    ? "기본 프로필을 먼저 표시했어요. 랭킹을 조회하고 있습니다."
+    : status === "not_ready"
+      ? "오늘 순위는 아직 집계되지 않았어요. 잠시 후 다시 확인해 주세요."
     : status === "unavailable"
       ? "순위를 불러오지 못했어요. 최신 정보 다시 조회를 눌러주세요."
       : status === "partial"

@@ -59,9 +59,16 @@ function selectAiMetricsForPeriod(metrics, analysisContext) {
   };
 }
 
-export function getCharacter(name, { refresh = true, signal } = {}) {
+export function getCharacterProfile(name, { refresh = false, signal } = {}) {
   const params = new URLSearchParams({ name: String(name || "").trim() });
   if (refresh) params.set("refresh", "1");
+  return requestJson("/api/character-profile?" + params.toString(), { signal, cache: "no-store" });
+}
+
+export function getCharacter(name, { refresh = true, reuseProfile = false, signal } = {}) {
+  const params = new URLSearchParams({ name: String(name || "").trim() });
+  if (refresh) params.set("refresh", "1");
+  if (reuseProfile) params.set("profile_cache", "1");
   return requestJson("/api/character?" + params.toString(), { signal, cache: "no-store" });
 }
 

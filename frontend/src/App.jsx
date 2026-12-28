@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 const AdminDashboard = lazy(() => import("./components/admin/AdminDashboard.jsx"));
-import { getCharacter, getHistory } from "./services/api.js";
+import { getCharacter, getCharacterProfile, getHistory } from "./services/api.js";
 import FavoriteCharacters from "./features/home/FavoriteCharacters.jsx";
 import GrowthHome from "./features/home/GrowthHome.jsx";
 import {
@@ -179,15 +179,54 @@ function App() {
     setHistoryWarning("");
     setLastSearched("");
     try {
-      const nextCharacter = await getCharacter(target,{refresh});
+      const profile = await getCharacterProfile(target, {refresh});
+      const initialCharacter = {
+        ...profile,
+        ranking: null,
+        worldRanking: null,
+        jobWorldRanking: null,
+        jobRanking: null,
+        rankingDataStatus: "pending",
+        rankingDate: null,
+        rankingApiStatuses: {},
+        rankingApiDiagnostics: {},
+        rankingWarnings: [],
+        currentCombatPower: null,
+        bestCombatPower: null,
+        bestCombatPowerObservedAt: null,
+        bestPresetCombination: null,
+      };
       setProfileRevision(revision => revision + 1);
-      let historyResult;
-      try {
-        historyResult = await getHistory(target,{refresh,ocid:nextCharacter.ocid});
-      } catch (historyError) {
-        historyResult = {history:[],dataStatus:"unavailable",historyStatus:"unavailable"};
-        setHistoryWarning(historyError.message || "성장 기록을 조회하지 못했습니다. 캐릭터 기본 정보는 표시합니다.");
+      setCharacter(initialCharacter);
+      setHistory([]);
+      setGrowthMetrics(null);
+      setAnalysisPeriod({days:7,history:[],summary:null,metrics:null});
+      setComparisonState(null);
+      setLastSearched(new Date().toLocaleTimeString("ko-KR",{hour:"2-digit",minute:"2-digit"}));
+
+      const [characterOutcome, historyOutcome] = await Promise.all([
+        getCharacter(target,{refresh,reuseProfile:true})
+          .then(value => ({value}))
+          .catch(error => ({error})),
+        getHistory(target,{refresh,ocid:profile.ocid})
+          .then(value => ({value}))
+          .catch(error => ({error}))
+      ]);
+      const nextCharacter = characterOutcome.value || {
+        ...initialCharacter,
+        rankingDataStatus: "unavailable",
+      };
+      const historyResult = historyOutcome.value || {
+        history:[],dataStatus:"unavailable",historyStatus:"unavailable"
+      };
+      const warnings = [];
+      if (characterOutcome.error) {
+        warnings.push("기본 프로필은 표시하지만 랭킹과 전투력은 아직 조회하지 못했습니다.");
       }
+      if (historyOutcome.error) {
+        warnings.push(historyOutcome.error.message || "성장 기록을 조회하지 못했습니다. 기본 프로필은 표시합니다.");
+      }
+      setHistoryWarning(warnings.join(" "));
       const records = Array.isArray(historyResult.history) ? historyResult.history : [];
       const serverMetrics = historyResult.metrics || null;
       const serverSummary = historyResult.periodSummary || null;
@@ -199,8 +238,6 @@ function App() {
       setHistory(records);
       setGrowthMetrics(serverMetrics);
       setAnalysisPeriod({days:7,history:records,summary:serverSummary,metrics:serverMetrics});
-      setComparisonState(null);
-      setLastSearched(new Date().toLocaleTimeString("ko-KR",{hour:"2-digit",minute:"2-digit"}));
       // Character and history are persisted by the state-change effect above.
       persistPatch({
         aiAnalysis:null,
