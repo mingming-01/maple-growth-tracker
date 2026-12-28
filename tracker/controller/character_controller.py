@@ -122,7 +122,6 @@ def get_character_profile():
     ))
 
 @character_bp.route("/character")
-@character_bp.route("/character")
 def get_character():
     """캐릭터 기본 정보와 현재 공개 랭킹을 조회한다."""
     character_name = request.args.get("name", "").strip()
