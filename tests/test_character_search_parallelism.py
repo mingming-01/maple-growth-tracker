@@ -103,7 +103,7 @@ class CharacterSearchParallelismTests(TestCase):
             for call in observe_metric.call_args_list
             if call.args and call.args[0] == "character.search_component_ms"
         }
-        self.assertEqual(component_calls, {"rankings", "combat_power"})
+        self.assertEqual(component_calls, {"basic_profile", "rankings", "combat_power"})
         observe_metric.assert_any_call(
             "character.search_parallel_ms",
             ANY,
