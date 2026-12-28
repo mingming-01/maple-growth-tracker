@@ -46,9 +46,11 @@ class HistoryControllerPartialResponseTests(unittest.TestCase):
 
 
     def test_recent_history_response_includes_server_authoritative_metrics(self):
+        today = datetime.now(history_controller.KOREA_TIMEZONE).date()
+        yesterday = today - timedelta(days=1)
         history = [
-            {"date": "2026-11-19", "ranking": 100, "rankingScope": "overall", "rankingSourceDate": "2026-11-19", "level": 290, "experience": 1000, "experienceRate": 10.0, "recordStatus": "available", "_fromStore": True},
-            {"date": "2026-11-20", "ranking": 90, "rankingScope": "overall", "rankingSourceDate": "2026-11-20", "level": 290, "experience": 1200, "experienceRate": 12.0, "recordStatus": "available", "_fromStore": True},
+            {"date": yesterday.isoformat(), "ranking": 100, "rankingScope": "overall", "rankingSourceDate": yesterday.isoformat(), "level": 290, "experience": 1000, "experienceRate": 10.0, "recordStatus": "available", "_fromStore": True},
+            {"date": today.isoformat(), "ranking": 90, "rankingScope": "overall", "rankingSourceDate": today.isoformat(), "level": 290, "experience": 1200, "experienceRate": 12.0, "recordStatus": "available", "_fromStore": True},
         ]
         basic = {"character_name": "테스트", "world_name": "크로아", "character_level": 290, "character_exp_rate": 12.0}
         with (
