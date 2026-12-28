@@ -28,7 +28,7 @@ from tracker.services.ai_text_service import (
     sanitize_ai_text,
     validate_growth_report,
 )
-from tracker.services.performance_metrics import increment_metric
+from tracker.services.performance_metrics import increment_metric, observe_metric
 from tracker.runtime import (
     get_ai_response_cache,
     get_ai_response_cache_metadata,
@@ -128,6 +128,19 @@ def _log_provider_failure(provider, error, started_at, deadline, attempt=1):
         "retry_count": max(0, int(attempt) - 1),
         "response": _safe_provider_metadata(metadata),
     }
+    observe_metric(
+        "ai.provider_attempt_ms", details["elapsed_ms"],
+        provider=provider, result="failure", error_type=details["error_type"],
+    )
+    increment_metric("ai.provider_attempts", provider=provider, result="failure")
+    response_details = details["response"]
+    for source_key, metric_name in (
+        ("stream_first_reasoning_ms", "ai.openrouter_first_reasoning_ms"),
+        ("stream_first_content_ms", "ai.openrouter_first_content_ms"),
+    ):
+        value = response_details.get(source_key)
+        if isinstance(value, (int, float)):
+            observe_metric(metric_name, float(value), provider=provider)
     message = json.dumps(details, ensure_ascii=False, sort_keys=True)
     logger = current_app.logger if has_app_context() else logging.getLogger(__name__)
     logger.warning("AI provider request failed: %s", message)
@@ -141,6 +154,23 @@ def _log_provider_success(provider, metadata, *, validated, returned, cache_hit)
         "report_returned": bool(returned),
         "cache_hit": bool(cache_hit),
     })
+    elapsed_ms = details.get("elapsed_ms")
+    if isinstance(elapsed_ms, (int, float)):
+        observe_metric(
+            "ai.provider_attempt_ms", float(elapsed_ms),
+            provider=provider, result="success", cache_hit=bool(cache_hit),
+        )
+    increment_metric(
+        "ai.provider_attempts", provider=provider,
+        result="success", cache_hit=bool(cache_hit),
+    )
+    for source_key, metric_name in (
+        ("stream_first_reasoning_ms", "ai.openrouter_first_reasoning_ms"),
+        ("stream_first_content_ms", "ai.openrouter_first_content_ms"),
+    ):
+        value = details.get(source_key)
+        if isinstance(value, (int, float)):
+            observe_metric(metric_name, float(value), provider=provider)
     message = json.dumps(details, ensure_ascii=False, sort_keys=True)
     logger = current_app.logger if has_app_context() else logging.getLogger(__name__)
     logger.info("AI provider request succeeded: %s", message)
@@ -209,14 +239,41 @@ def _build_generation_metadata(provider, provider_metadata=None, *, fallback_use
     }
 
 
-def _gemini_cooldown_remaining(runtime_state):
+def _gemini_cooldown_remaining(runtime_state, provider_key="gemini"):
     try:
-        until = runtime_state.ai_provider_state_store.get_cooldown_until("gemini")
+        until = runtime_state.ai_provider_state_store.get_cooldown_until(provider_key)
         return max(0.0, float(until) - time.time())
     except Exception as error:
         # 상태 저장소 장애는 분석 자체를 중단하지 않는다.
         print(f"Gemini 쿨다운 상태 조회를 건너뜁니다: {type(error).__name__}")
         return 0.0
+
+
+def _gemini_cooldown_status(runtime_state):
+    quota_remaining = _gemini_cooldown_remaining(runtime_state, "gemini")
+    if quota_remaining > 0:
+        return quota_remaining, "provider_quota"
+    transient_remaining = _gemini_cooldown_remaining(runtime_state, "gemini_transient")
+    if transient_remaining > 0:
+        return transient_remaining, "provider_timeout"
+    return 0.0, None
+
+
+def _set_gemini_transient_cooldown(runtime_state):
+    delay = 20
+    try:
+        if has_app_context():
+            delay = int(current_app.config.get("GEMINI_TRANSIENT_COOLDOWN_SECONDS", delay))
+    except (TypeError, ValueError):
+        delay = 20
+    delay = max(5, min(120, delay))
+    try:
+        runtime_state.ai_provider_state_store.set_cooldown_until(
+            "gemini_transient", time.time() + delay
+        )
+    except Exception as store_error:
+        print(f"Gemini 일시 장애 쿨다운 저장을 건너뜁니다: {type(store_error).__name__}")
+    return delay
 
 
 def _set_gemini_cooldown(runtime_state, error):
@@ -1213,7 +1270,9 @@ def _generate_ai_analysis_impl(character, history, computed_metrics=None, growth
     gemini_api_key = getattr(runtime_state, "gemini_api_key", "")
     openrouter_api_key = getattr(runtime_state, "openrouter_api_key", "")
     deadline = _request_deadline()
-    cooldown_remaining = _gemini_cooldown_remaining(runtime_state) if gemini_api_key else 0.0
+    cooldown_remaining, cooldown_error_type = (
+        _gemini_cooldown_status(runtime_state) if gemini_api_key else (0.0, None)
+    )
     # Legacy 호출자는 computed_metrics를 넘기지 않는다. 기존 SDK 호출은
     # 호환성을 위해 유지하고, 웹 API의 정상 경로는 제한 시간이 있는 REST adapter를 쓴다.
     legacy_gemini_client = get_gemini_client() if computed_metrics is None else None
@@ -1330,9 +1389,10 @@ def _generate_ai_analysis_impl(character, history, computed_metrics=None, growth
 
     gemini_error = None
     if gemini_api_key and cooldown_remaining > 0:
+        cooldown_reason = "quota" if cooldown_error_type == "provider_quota" else "transient failure"
         gemini_error = ProviderError(
-            "Gemini quota cooldown is active.",
-            "provider_quota",
+            f"Gemini {cooldown_reason} cooldown is active.",
+            cooldown_error_type or "provider_timeout",
             retry_after_seconds=max(1, int(cooldown_remaining)),
         )
     elif gemini_api_key or legacy_gemini_client:
@@ -1383,6 +1443,9 @@ def _generate_ai_analysis_impl(character, history, computed_metrics=None, growth
             if _is_quota_error(error):
                 delay = _set_gemini_cooldown(runtime_state, error)
                 print(f"Gemini 쿼터 제한으로 {delay}초 쿨다운을 적용했습니다.")
+            elif provider_error_type(error) in {"provider_timeout", "provider_unavailable"}:
+                delay = _set_gemini_transient_cooldown(runtime_state)
+                print(f"Gemini 일시 장애로 {delay}초 쿨다운을 적용했습니다.")
             _log_provider_failure("gemini", error, gemini_started_at, deadline)
             if not should_use_openrouter(error) and not openrouter_api_key and computed_metrics is None:
                 return _error_result(error, "AI 분석을 불러오지 못했습니다.")
@@ -1548,6 +1611,8 @@ def _generate_ai_comparison_impl(primary, comparison):
             gemini_error = error
             if _is_quota_error(error):
                 _set_gemini_cooldown(runtime_state, error)
+            elif provider_error_type(error) in {"provider_timeout", "provider_unavailable"}:
+                _set_gemini_transient_cooldown(runtime_state)
             _log_provider_failure("gemini_comparison", error, gemini_started_at, deadline)
             if not should_use_openrouter(error):
                 return _error_result(error, "AI 성장 분석을 불러오지 못했습니다.")

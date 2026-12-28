@@ -62,11 +62,14 @@ class Config:
     AI_OPENROUTER_READ_TIMEOUT = _float_env("AI_OPENROUTER_READ_TIMEOUT", 33.0)
     AI_GEMINI_TOTAL_TIMEOUT = _float_env("AI_GEMINI_TOTAL_TIMEOUT", 24.0)
     AI_OPENROUTER_TOTAL_TIMEOUT = _float_env("AI_OPENROUTER_TOTAL_TIMEOUT", 35.0)
+    # Stop reasoning-only SSE streams before the full provider-attempt deadline.
+    AI_OPENROUTER_FIRST_CONTENT_TIMEOUT = _float_env("AI_OPENROUTER_FIRST_CONTENT_TIMEOUT", 24.0)
     # Reserve both bounded OpenRouter attempts (plus scheduling/backoff headroom) after Gemini.
     AI_OPENROUTER_MIN_REMAINING_SECONDS = _float_env("AI_OPENROUTER_MIN_REMAINING_SECONDS", 72.0)
     AI_OPENROUTER_MAX_OUTPUT_TOKENS = _int_env("AI_OPENROUTER_MAX_OUTPUT_TOKENS", 4096)
     AI_REQUEST_TOTAL_TIMEOUT = _float_env("AI_REQUEST_TOTAL_TIMEOUT", 120.0)
     GEMINI_QUOTA_COOLDOWN_SECONDS = _int_env("GEMINI_QUOTA_COOLDOWN_SECONDS", 300)
+    GEMINI_TRANSIENT_COOLDOWN_SECONDS = _int_env("GEMINI_TRANSIENT_COOLDOWN_SECONDS", 20)
     GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.6-flash")
     # Provider calls share a 120-second end-to-end AI request budget by default.
     OPENROUTER_CONNECT_TIMEOUT = _float_env("OPENROUTER_CONNECT_TIMEOUT", 2.5)
