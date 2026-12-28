@@ -39,7 +39,7 @@ test("React preview keeps the existing Flask admin route reachable", async ({ pa
 });
 
 test("React preview loads profile data and refreshes only on explicit request", async ({ page }) => {
-  await page.route("**/api/character?*", route => route.fulfill({
+  await page.route(/\/api\/character(?:-profile)?\?/, route => route.fulfill({
     status: 200,
     contentType: "application/json",
     body: JSON.stringify({
@@ -231,7 +231,7 @@ test("React preview loads profile data and refreshes only on explicit request", 
 
 test("React profile keeps a readable avatar and progress bar on mobile", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.route("**/api/character?*", route => route.fulfill({
+  await page.route(/\/api\/character(?:-profile)?\?/, route => route.fulfill({
     status: 200,
     contentType: "application/json",
     body: JSON.stringify({
@@ -269,7 +269,7 @@ test("React profile keeps a readable avatar and progress bar on mobile", async (
 
 
 test("React hash routes support direct entry, reload, and browser back/forward navigation", async ({ page }) => {
-  await page.route("**/api/character?*", route => route.fulfill({
+  await page.route(/\/api\/character(?:-profile)?\?/, route => route.fulfill({
     status: 200, contentType: "application/json",
     body: JSON.stringify({
       characterName: "라우트테스트", ocid: "route-test-ocid", character_image: null,
@@ -437,7 +437,7 @@ test("AI report loads the server cache on entry and regenerates only on explicit
     { date: "2026-11-05", level: 280, experience: 1200, experienceChange: 200, recordStatus: "available" },
     { date: "2026-11-06", level: 280, experience: 1300, experienceChange: 100, recordStatus: "available" }
   ];
-  await page.route("**/api/character?*", route => route.fulfill({
+  await page.route(/\/api\/character(?:-profile)?\?/, route => route.fulfill({
     status: 200, contentType: "application/json", body: JSON.stringify(character)
   }));
   await page.route("**/api/history?*", route => route.fulfill({
@@ -573,7 +573,7 @@ test("AI report loads the server cache on entry and regenerates only on explicit
 
 
 test("mobile route pages stay within the viewport at common device widths", async ({ page }) => {
-  await page.route("**/api/character?*", route => route.fulfill({
+  await page.route(/\/api\/character(?:-profile)?\?/, route => route.fulfill({
     status: 200,
     contentType: "application/json",
     body: JSON.stringify({
@@ -677,7 +677,7 @@ test("mobile route pages stay within the viewport at common device widths", asyn
 
 test("React AI report restores evidence details from cache", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.route("**/api/character?*", route => route.fulfill({
+  await page.route(/\/api\/character(?:-profile)?\?/, route => route.fulfill({
     status: 200,
     contentType: "application/json",
     body: JSON.stringify({
@@ -773,7 +773,7 @@ test("React growth chart configures level-up EXP markers and timeline", async ({
     { date: "2026-11-20", level: 299, experience: 50805631039495, experienceRate: 2.924, experienceChange: 16585731789923, levelUp: false, recordStatus: "available" }
   ];
 
-  await page.route("**/api/character?*", route => route.fulfill({
+  await page.route(/\/api\/character(?:-profile)?\?/, route => route.fulfill({
     status: 200, contentType: "application/json", body: JSON.stringify(character)
   }));
   await page.route("**/api/history?*", route => route.fulfill({
