@@ -9,6 +9,7 @@ from tracker.services.request_limits import consume_ai_request
 from tracker.domain.ai_growth_insights import build_growth_insights
 from tracker.domain.ai_metrics import build_server_growth_metrics
 from tracker.runtime import KOREA_TIMEZONE, get_growth_history_service, load_api_snapshot
+from tracker.services.performance_metrics import observe_metric
 from tracker.services.ai_analysis_service import (
     generate_ai_analysis,
     generate_ai_comparison,
@@ -242,6 +243,11 @@ def ai_analysis():
         )
         timings["provider_ms"] = round((time.perf_counter() - stage_started) * 1000, 1)
         total_ms = round((time.perf_counter() - request_started) * 1000, 1)
+        observe_metric(
+            "ai.request_total_ms", total_ms,
+            result="failure" if "error" in result else "success",
+            cache_hit=bool(result.get("cacheHit")),
+        )
         if "error" in result:
             current_app.logger.warning(
                 "AI 리포트 공급자 실패: error_type=%s primary_error=%s fallback_error=%s timings=%s total_ms=%s",

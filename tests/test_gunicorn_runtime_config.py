@@ -19,9 +19,12 @@ class GunicornRuntimeConfigTests(unittest.TestCase):
         self.assertIn("gunicorn --config gunicorn.conf.py app:app", command)
         self.assertNotIn("--timeout", command)
 
-    def test_worker_timeout_exceeds_the_end_to_end_ai_budget(self):
+    def test_single_gthread_worker_matches_the_postgres_pool_capacity(self):
         config = runpy.run_path(str(ROOT / "gunicorn.conf.py"))
 
+        self.assertEqual(config["workers"], 1)
+        self.assertEqual(config["worker_class"], "gthread")
+        self.assertEqual(config["threads"], 4)
         self.assertGreater(config["timeout"], Config.AI_REQUEST_TOTAL_TIMEOUT)
         self.assertEqual(config["timeout"], 150)
 
@@ -38,8 +41,17 @@ class GunicornRuntimeConfigTests(unittest.TestCase):
         )
 
         timeout_match = re.search(r"(?m)^timeout\s*=\s*(\d+)\s*$", result.stdout)
+        worker_match = re.search(r"(?m)^worker_class\s*=\s*(.+)\s*$", result.stdout)
+        workers_match = re.search(r"(?m)^workers\s*=\s*(\d+)\s*$", result.stdout)
+        threads_match = re.search(r"(?m)^threads\s*=\s*(\d+)\s*$", result.stdout)
         self.assertIsNotNone(timeout_match, msg=result.stdout[-4000:])
+        self.assertIsNotNone(worker_match, msg=result.stdout[-4000:])
+        self.assertIsNotNone(workers_match, msg=result.stdout[-4000:])
+        self.assertIsNotNone(threads_match, msg=result.stdout[-4000:])
         self.assertEqual(timeout_match.group(1), "150")
+        self.assertIn("gthread", worker_match.group(1))
+        self.assertEqual(workers_match.group(1), "1")
+        self.assertEqual(threads_match.group(1), "4")
 
 
 if __name__ == "__main__":

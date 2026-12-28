@@ -43,6 +43,12 @@ class CharacterSearchParallelismTests(TestCase):
             rendezvous.wait(timeout=3)
 
         def fetch_rankings(**kwargs):
+            self.assertTrue(has_app_context())
+            self.assertIs(current_app._get_current_object(), app)
+            self.assertEqual(
+                current_app.config["CUSTOM_TEST_SETTING"],
+                "preserved-in-worker",
+            )
             wait_for_both_tasks()
             self.assertEqual(kwargs["ocid"], "sample-ocid")
             self.assertEqual(kwargs["world_name"], "크로아")
@@ -97,7 +103,7 @@ class CharacterSearchParallelismTests(TestCase):
             for call in observe_metric.call_args_list
             if call.args and call.args[0] == "character.search_component_ms"
         }
-        self.assertEqual(component_calls, {"rankings", "combat_power"})
+        self.assertEqual(component_calls, {"basic_profile", "rankings", "combat_power"})
         observe_metric.assert_any_call(
             "character.search_parallel_ms",
             ANY,

@@ -121,6 +121,15 @@ def _deadline_timeout(message, timeout_cause):
     return error
 
 
+def _first_content_timeout_error():
+    error = _deadline_timeout(
+        "OpenRouter SSE stream did not produce user-visible content before its first-content deadline",
+        "first_content_timeout",
+    )
+    error.provider_metadata["response_classification"] = "reasoning_only"
+    return error
+
+
 def _set_socket_read_timeout(response, timeout):
     """각 socket read의 timeout을 남은 전체 예산으로 줄인다."""
     try:
@@ -143,6 +152,7 @@ def post_json_with_deadline(
     max_response_bytes=DEFAULT_MAX_RESPONSE_BYTES,
     deadline=None,
     response_format="json",
+    first_content_timeout=None,
 ):
     """POST JSON with a total deadline, not only Requests' per-read timeout.
 
@@ -152,6 +162,11 @@ def post_json_with_deadline(
     total_timeout = max(0.5, float(total_timeout))
     connect_timeout = max(0.2, min(float(connect_timeout), total_timeout))
     read_timeout = max(0.2, min(float(read_timeout), total_timeout))
+    if first_content_timeout is not None:
+        try:
+            first_content_timeout = max(5.0, min(total_timeout, float(first_content_timeout)))
+        except (TypeError, ValueError):
+            first_content_timeout = None
     byte_limit = max(1024, int(max_response_bytes))
     started_at = time.monotonic()
     response = None
@@ -171,6 +186,7 @@ def post_json_with_deadline(
     }
     provider_deadline = started_at + total_timeout
     local_deadline = provider_deadline
+    first_content_deadline = None
     timeout_cause = "provider_attempt_deadline"
     if deadline is not None and float(deadline) <= provider_deadline:
         local_deadline = float(deadline)
@@ -203,6 +219,8 @@ def post_json_with_deadline(
         if is_sse_response:
             # SSE framing/metadata is larger than the compact JSON envelope.
             byte_limit = max(byte_limit, DEFAULT_MAX_SSE_RESPONSE_BYTES)
+            if first_content_timeout is not None:
+                first_content_deadline = started_at + first_content_timeout
         try:
             expected_response_bytes = int(response.headers.get("Content-Length"))
         except (AttributeError, TypeError, ValueError):
@@ -213,12 +231,21 @@ def post_json_with_deadline(
         )
         chunks = iter(response.iter_content(chunk_size=STREAM_READ_CHUNK_SIZE))
         while True:
-            remaining = local_deadline - time.monotonic()
+            now = time.monotonic()
+            remaining = local_deadline - now
             if remaining <= 0:
                 raise _deadline_timeout(
                     f"AI provider response exceeded {total_timeout:.1f}s deadline", timeout_cause=timeout_cause
                 )
-            if not _set_socket_read_timeout(response, min(read_timeout, remaining)):
+            first_content_remaining = None
+            if first_content_deadline is not None and sse["content_bytes"] == 0:
+                first_content_remaining = first_content_deadline - now
+                if first_content_remaining <= 0:
+                    raise _first_content_timeout_error()
+            socket_timeout = min(read_timeout, remaining)
+            if first_content_remaining is not None:
+                socket_timeout = min(socket_timeout, first_content_remaining)
+            if not _set_socket_read_timeout(response, socket_timeout):
                 error = requests.Timeout("Unable to enforce AI provider response deadline")
                 error.provider_metadata = {"timeout_cause": "socket_timeout_enforcement"}
                 raise error
@@ -227,10 +254,24 @@ def post_json_with_deadline(
             except StopIteration:
                 body_complete = True
                 break
+            except requests.Timeout as error:
+                if (
+                    first_content_deadline is not None
+                    and sse["content_bytes"] == 0
+                    and time.monotonic() >= first_content_deadline
+                ):
+                    raise _first_content_timeout_error() from error
+                raise
 
             if not chunk:
                 continue
             chunk_received_at = time.monotonic()
+            if (
+                first_content_deadline is not None
+                and sse["content_bytes"] == 0
+                and chunk_received_at >= first_content_deadline
+            ):
+                raise _first_content_timeout_error()
             last_chunk_elapsed_ms = (chunk_received_at - started_at) * 1000
             body.extend(chunk)
             if len(body) > byte_limit:

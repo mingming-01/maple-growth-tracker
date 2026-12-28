@@ -120,5 +120,41 @@ class OpenRouterRetryTests(unittest.TestCase):
         log_failure.assert_called_once()
 
 
+
+    @patch("tracker.services.ai_analysis_service.time.sleep")
+    @patch("tracker.services.ai_analysis_service._log_provider_failure")
+    @patch("tracker.services.ai_analysis_service.request_openrouter")
+    def test_first_content_timeout_retries_once_and_returns_valid_content(
+        self, request, log_failure, sleep
+    ):
+        error = requests.Timeout("first user content did not arrive")
+        error.provider_metadata = {
+            "http_status": 200,
+            "timeout_cause": "first_content_timeout",
+            "response_classification": "reasoning_only",
+            "stream_first_reasoning_ms": 1000.0,
+            "stream_first_content_ms": None,
+        }
+        request.side_effect = [
+            error,
+            ProviderText("재시도 결과입니다.", {
+                "response_mode": "sse",
+                "stream_done": True,
+                "stream_first_content_ms": 1200.0,
+            }),
+        ]
+
+        result = _request_openrouter_with_retry(
+            "prompt", api_key="test-key", deadline=time.monotonic() + 80,
+            operation="openrouter_test",
+        )
+
+        self.assertEqual(result, "재시도 결과입니다.")
+        self.assertEqual(result.provider_metadata["attempt"], 2)
+        self.assertEqual(result.provider_metadata["retry_count"], 1)
+        self.assertEqual(request.call_count, 2)
+        sleep.assert_called_once_with(0.25)
+        log_failure.assert_called_once()
+
 if __name__ == "__main__":
     unittest.main()

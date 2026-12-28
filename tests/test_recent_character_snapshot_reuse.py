@@ -53,6 +53,39 @@ class RecentCharacterBasicSnapshotTests(TestCase):
         )
         load_snapshot.assert_called_once_with("character:오작크로아")
 
+
+    def test_reuses_fresh_process_profile_cache_before_persisted_snapshot(self):
+        basic = {
+            "character_name": "오작크로아",
+            "world_name": "크로아",
+            "character_level": 290,
+            "character_exp": 123456,
+            "character_exp_rate": 45.6,
+            "character_class": "아크메이지(썬,콜)",
+        }
+        timestamp = self.now.isoformat(timespec="seconds")
+        with (
+            patch(
+                "tracker.controller.history_controller.get_cache",
+                return_value={"ocid": "ocid-123", "basic": basic},
+            ),
+            patch(
+                "tracker.controller.history_controller.get_cache_timestamp",
+                return_value=timestamp,
+            ),
+            patch("tracker.controller.history_controller.load_api_snapshot") as load_snapshot,
+        ):
+            result = _load_recent_character_basic_snapshot(
+                "오작크로아", "ocid-123", now=self.now
+            )
+
+        self.assertEqual(result["character_name"], "오작크로아")
+        self.assertEqual(result["world_name"], "크로아")
+        self.assertEqual(result["character_level"], 290)
+        self.assertEqual(result["_growthSource"], "character/basic")
+        self.assertEqual(result["_growthObservedAt"], timestamp)
+        load_snapshot.assert_not_called()
+
     @patch("tracker.controller.history_controller.load_api_snapshot")
     def test_rejects_snapshot_for_different_ocid(self, load_snapshot):
         load_snapshot.return_value = (

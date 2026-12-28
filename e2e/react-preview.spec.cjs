@@ -39,7 +39,7 @@ test("React preview keeps the existing Flask admin route reachable", async ({ pa
 });
 
 test("React preview loads profile data and refreshes only on explicit request", async ({ page }) => {
-  await page.route("**/api/character?*", route => route.fulfill({
+  await page.route(/\/api\/character(?:-profile)?\?/, route => route.fulfill({
     status: 200,
     contentType: "application/json",
     body: JSON.stringify({
@@ -207,6 +207,7 @@ test("React preview loads profile data and refreshes only on explicit request", 
 
   await page.locator('.mgt-nav a[href="#/analytics"]').click();
   await expect(page.locator("#analytics").getByRole("heading", { name: "AI 성장 리포트" })).toBeVisible();
+  await page.getByRole("button", { name: "AI 분석 시작" }).click();
   await expect(page.getByText("기본 AI 응답이 원활하지 않아 대체 경로로 코멘트를 생성했습니다.", { exact: true })).toBeVisible();
   await expect(page.locator('[data-testid="ai-report-provenance"]')).toHaveCount(0);
   await expect(page.locator("#analytics")).not.toContainText(/Gemini|OpenRouter|nvidia\/|라우팅 제공자|요청 모델/);
@@ -231,7 +232,7 @@ test("React preview loads profile data and refreshes only on explicit request", 
 
 test("React profile keeps a readable avatar and progress bar on mobile", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.route("**/api/character?*", route => route.fulfill({
+  await page.route(/\/api\/character(?:-profile)?\?/, route => route.fulfill({
     status: 200,
     contentType: "application/json",
     body: JSON.stringify({
@@ -269,7 +270,7 @@ test("React profile keeps a readable avatar and progress bar on mobile", async (
 
 
 test("React hash routes support direct entry, reload, and browser back/forward navigation", async ({ page }) => {
-  await page.route("**/api/character?*", route => route.fulfill({
+  await page.route(/\/api\/character(?:-profile)?\?/, route => route.fulfill({
     status: 200, contentType: "application/json",
     body: JSON.stringify({
       characterName: "라우트테스트", ocid: "route-test-ocid", character_image: null,
@@ -415,7 +416,7 @@ test("React admin panel renders and filters session-protected operations logs", 
 });
 
 
-test("AI report loads the server cache on entry and regenerates only on explicit refresh", async ({ page }) => {
+test("AI report waits for explicit start and reuses cached results", async ({ page }) => {
   const character = {
     characterName: "기간캐시테스트",
     ocid: "period-cache-test-ocid",
@@ -437,7 +438,7 @@ test("AI report loads the server cache on entry and regenerates only on explicit
     { date: "2026-11-05", level: 280, experience: 1200, experienceChange: 200, recordStatus: "available" },
     { date: "2026-11-06", level: 280, experience: 1300, experienceChange: 100, recordStatus: "available" }
   ];
-  await page.route("**/api/character?*", route => route.fulfill({
+  await page.route(/\/api\/character(?:-profile)?\?/, route => route.fulfill({
     status: 200, contentType: "application/json", body: JSON.stringify(character)
   }));
   await page.route("**/api/history?*", route => route.fulfill({
@@ -502,8 +503,11 @@ test("AI report loads the server cache on entry and regenerates only on explicit
   await page.getByLabel("캐릭터명").fill("기간캐시테스트");
   await page.getByRole("button", { name: /캐릭터 조회/ }).click();
   await expect(page.getByRole("heading", { name: "기간캐시테스트" })).toBeVisible();
-  // Opening the AI report checks browser cache, then the server cache; a miss starts generation.
+  // Entering the report only checks browser cache. A cache miss must wait for an explicit click.
   await page.locator('.mgt-nav a[href="#/analytics"]').click();
+  await expect(page.locator("[data-testid='ai-analysis-empty']")).toBeVisible();
+  expect(aiCalls).toBe(0);
+  await page.getByRole("button", { name: "AI 분석 시작" }).click();
   await expect(page.getByText("기간 분석 테스트 결과입니다.")).toBeVisible();
   const fallbackNotice = page.getByText(
     "기본 AI 응답이 원활하지 않아 대체 경로로 코멘트를 생성했습니다.",
@@ -524,6 +528,8 @@ test("AI report loads the server cache on entry and regenerates only on explicit
   await page.locator('.mgt-nav a[href="#/analytics"]').click();
   const aiReportSection = page.locator(".section").filter({ has: page.getByRole("heading", { name: "AI 성장 리포트" }) });
   await expect(aiReportSection.locator(".section-description")).toContainText("최근 30일");
+  await expect(page.locator("[data-testid='ai-analysis-empty']")).toBeVisible();
+  await page.getByRole("button", { name: "AI 분석 시작" }).click();
   await expect(page.getByText("기간 분석 테스트 결과입니다.")).toBeVisible();
   const secondCachedFallback = await page.evaluate(() => JSON.parse(localStorage.getItem("mapleGrowthTrackerAIResponsesV1") || "[]")
     .find(entry => entry.type === "growth-report-30d")?.fallbackUsed);
@@ -557,6 +563,8 @@ test("AI report loads the server cache on entry and regenerates only on explicit
   await page.locator('.mgt-nav a[href="#/analytics"]').click();
   await page.getByLabel("AI 분석 기간").selectOption("90");
   await expect(aiReportSection.locator(".section-description")).toContainText("최근 90일");
+  await expect(page.locator("[data-testid='ai-analysis-empty']")).toBeVisible();
+  await page.getByRole("button", { name: "AI 분석 시작" }).click();
   await expect(page.getByText("기간 분석 테스트 결과입니다.")).toBeVisible();
   expect(aiCalls).toBe(4);
   expect(submittedPayload.analysisContext.periodDays).toBe(90);
@@ -573,7 +581,7 @@ test("AI report loads the server cache on entry and regenerates only on explicit
 
 
 test("mobile route pages stay within the viewport at common device widths", async ({ page }) => {
-  await page.route("**/api/character?*", route => route.fulfill({
+  await page.route(/\/api\/character(?:-profile)?\?/, route => route.fulfill({
     status: 200,
     contentType: "application/json",
     body: JSON.stringify({
@@ -677,7 +685,7 @@ test("mobile route pages stay within the viewport at common device widths", asyn
 
 test("React AI report restores evidence details from cache", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.route("**/api/character?*", route => route.fulfill({
+  await page.route(/\/api\/character(?:-profile)?\?/, route => route.fulfill({
     status: 200,
     contentType: "application/json",
     body: JSON.stringify({
@@ -733,6 +741,7 @@ test("React AI report restores evidence details from cache", async ({ page }) =>
   await page.getByLabel("캐릭터명").fill("근거테스트");
   await page.getByRole("button", { name: /캐릭터 조회/ }).click();
   await page.locator('.mgt-nav a[href="#/analytics"]').click();
+  await page.getByRole("button", { name: "AI 분석 시작" }).click();
 
   const evidence = page.getByTestId("ai-analysis-evidence");
   await expect(evidence).toBeVisible();
@@ -773,7 +782,7 @@ test("React growth chart configures level-up EXP markers and timeline", async ({
     { date: "2026-11-20", level: 299, experience: 50805631039495, experienceRate: 2.924, experienceChange: 16585731789923, levelUp: false, recordStatus: "available" }
   ];
 
-  await page.route("**/api/character?*", route => route.fulfill({
+  await page.route(/\/api\/character(?:-profile)?\?/, route => route.fulfill({
     status: 200, contentType: "application/json", body: JSON.stringify(character)
   }));
   await page.route("**/api/history?*", route => route.fulfill({
@@ -899,6 +908,7 @@ test("React growth chart configures level-up EXP markers and timeline", async ({
   await expect(page.locator("#growth-prediction .prediction-note")).not.toContainText("역산");
 
   await page.locator('.mgt-nav a[href="#/analytics"]').click();
+  await page.getByRole("button", { name: "AI 분석 시작" }).click();
   await expect(page.getByText("11월 18일에 298레벨에서 299레벨로 올라갔어요.")).toBeVisible();
   expect(submittedPayload).not.toBeNull();
   const resetDay = submittedPayload.history.find(item => item.date === "2026-11-18");

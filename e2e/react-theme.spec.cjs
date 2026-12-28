@@ -26,7 +26,7 @@ async function installFixtures(page) {
     { date: "2026-11-06", level: 280, experience: 1400, experienceRate: "35.600", experienceChange: 200, experienceRateChange: 0.3, recordStatus: "available" }
   ];
 
-  await page.route("**/api/character?*", route => route.fulfill({
+  await page.route(/\/api\/character(?:-profile)?\?/, route => route.fulfill({
     status: 200, contentType: "application/json", body: JSON.stringify(character)
   }));
   await page.route("**/api/history?*", route => route.fulfill({

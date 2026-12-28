@@ -268,6 +268,7 @@ def request_openrouter(prompt, api_key=None, deadline=None):
         total_timeout=total_timeout,
         deadline=deadline,
         response_format="sse",
+        first_content_timeout=_setting("AI_OPENROUTER_FIRST_CONTENT_TIMEOUT", 24.0),
     )
     metadata = _http_metadata(payload, "openrouter", model_alias)
     metadata.update({

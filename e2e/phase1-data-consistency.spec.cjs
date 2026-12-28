@@ -4,7 +4,7 @@ test("메인 프로필 갱신 후 열린 상세 스탯도 최신 전투력을 �
   let currentPower = "987654321";
   let detailRequestCount = 0;
 
-  await page.route("**/api/character?*", async route => {
+  await page.route(/\/api\/character(?:-profile)?\?/, async route => {
     const url = new URL(route.request().url());
     if (url.searchParams.get("refresh") === "1") {
       currentPower = "999999999";

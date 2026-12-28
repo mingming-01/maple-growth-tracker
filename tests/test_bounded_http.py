@@ -268,5 +268,49 @@ class BoundedJSONHTTPTests(unittest.TestCase):
         self.assertTrue(caught.exception.provider_metadata["body_complete"])
         response.close.assert_called_once()
 
+
+    @patch("tracker.integrations.bounded_http._set_socket_read_timeout", return_value=True)
+    @patch("tracker.integrations.bounded_http.requests.post")
+    @patch("tracker.integrations.bounded_http.time.monotonic")
+    def test_sse_reasoning_only_stream_stops_at_first_content_deadline(
+        self, clock, post, _set_timeout
+    ):
+        now = [10.0]
+        clock.side_effect = lambda: now[0]
+        first = (
+            'data: {"choices":[{"delta":{"reasoning":"thinking"},"finish_reason":null}]}\n\n'
+        ).encode("utf-8")
+        second = (
+            'data: {"choices":[{"delta":{"reasoning":"still thinking"},"finish_reason":null}]}\n\n'
+        ).encode("utf-8")
+
+        def chunks():
+            yield first
+            now[0] += 25.0
+            yield second
+
+        response = self.make_response(chunks())
+        response.headers = {"Content-Type": "text/event-stream"}
+        post.return_value = response
+
+        with self.assertRaises(requests.Timeout) as caught:
+            post_json_with_deadline(
+                "https://provider.invalid",
+                headers={"Accept": "text/event-stream"},
+                json_body={"stream": True},
+                total_timeout=35.0,
+                first_content_timeout=24.0,
+                response_format="sse",
+            )
+
+        metadata = caught.exception.provider_metadata
+        self.assertEqual(metadata["timeout_cause"], "first_content_timeout")
+        self.assertEqual(metadata["response_classification"], "reasoning_only")
+        self.assertGreater(metadata["stream_reasoning_bytes"], 0)
+        self.assertEqual(metadata["stream_content_bytes"], 0)
+        self.assertIsNotNone(metadata["stream_first_reasoning_ms"])
+        self.assertIsNone(metadata["stream_first_content_ms"])
+        response.close.assert_called_once()
+
 if __name__ == "__main__":
     unittest.main()
