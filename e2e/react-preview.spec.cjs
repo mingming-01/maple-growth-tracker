@@ -416,7 +416,7 @@ test("React admin panel renders and filters session-protected operations logs", 
 });
 
 
-test("AI report loads the server cache on entry and regenerates only on explicit refresh", async ({ page }) => {
+test("AI report waits for explicit start and reuses cached results", async ({ page }) => {
   const character = {
     characterName: "기간캐시테스트",
     ocid: "period-cache-test-ocid",
